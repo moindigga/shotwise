@@ -8,6 +8,16 @@
   const h = window.h;
   let me = null, isAdmin = false, tab = 'runde';
 
+  // Zurück: Unterbildschirme melden ihre Rückkehr-Funktion. Button und Browser-Zurück (iPhone-Wischgeste) nutzen sie.
+  const Nav = window.ShotwiseNav = {
+    fn: null, pushed: false,
+    set(fn) { this.fn = fn; $('back').hidden = false; if (!this.pushed) { history.pushState({ sw: 1 }, ''); this.pushed = true; } },
+    clear() { this.fn = null; $('back').hidden = true; },
+    back() { if (this.fn) { if (this.pushed) history.back(); else this.fn(); } }
+  };
+  $('back').addEventListener('click', () => Nav.back());
+  window.addEventListener('popstate', () => { Nav.pushed = false; const f = Nav.fn; if (f) f(); });
+
   async function loadMe(session) {
     me = session.user.id;
     $('who').textContent = session.user.email;
@@ -41,6 +51,7 @@
   }
 
   async function go(t) {
+    Nav.clear();
     tab = (t === 'plaetze' && !isAdmin) ? 'runde' : t;
     document.querySelectorAll('.tabs button').forEach(b => {
       if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -49,7 +60,7 @@
     root.replaceChildren();
     if (tab === 'plaetze') return window.ShotwiseCourses.render(root, sb);
     if (tab === 'profil') return profil(root);
-    if (tab === 'runde') return root.replaceChildren(...placeholder('Runde', 'Kommt als Nächstes.'));
+    if (tab === 'runde') return window.ShotwiseRounds.render(root, sb, me, isAdmin);
     if (tab === 'auswertung') return window.ShotwiseHcp.render(root, sb, me);
     if (tab === 'bag') return window.ShotwiseBag.render(root, sb, me);
   }

@@ -14,6 +14,7 @@
   window.h = h;
 
   async function render(root, sb) {
+    if (window.ShotwiseNav) window.ShotwiseNav.clear();
     root.replaceChildren(h('h2', null, 'Plätze'));
     const msg = h('p', { class: 'msg', role: 'status' });
     const { data, error } = await sb.from('courses').select('id,name').order('name');
@@ -50,6 +51,7 @@
     // tees: lokale Kopie, new = ohne id
     const T = tees.map(t => ({ id: t.id, name: t.name, cr: String(t.course_rating), slope: String(t.slope) }));
 
+    if (window.ShotwiseNav) window.ShotwiseNav.set(() => render(root, sb));
     const msg = h('p', { class: 'msg', role: 'status' });
     const nameIn = h('input', { type: 'text', maxlength: 80, value: course.name, required: true });
     const teeBox = h('div', { class: 'card' });

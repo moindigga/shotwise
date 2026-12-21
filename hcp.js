@@ -12,14 +12,11 @@
     root.replaceChildren(h('h2', null, 'Auswertung'), seg);
     const body = h('div', { class: 'stack' });
     root.append(body);
-    if (sub === 'statistik') return stats(body);
+    if (sub === 'statistik') return stats(body, sb, me);
     return handicap(body, sb, me, () => render(root, sb, me, 'handicap'));
   }
 
-  function stats(body) {
-    body.append(h('div', { class: 'card tint' }, h('h3', null, 'Statistik je Runde und gesamt'),
-      h('p', { class: 'muted' }, 'Fairway-Quote, GIR, Up-and-Down, Putts, Strafschläge, Score nach Par, Verteilung Birdie/Par/Bogey und Schläger-Auswertung entstehen aus den Lochdaten deiner App-Runden. Die Rundenerfassung ist der nächste Baustein. Danach füllt sich diese Seite.')));
-  }
+  function stats(body, sb, me) { return window.ShotwiseStats.render(body, sb, me); }
 
   async function handicap(body, sb, me, again) {
     const [os, md, ix] = await Promise.all([
@@ -33,12 +30,11 @@
     const dv = x => Number(x.differential);
     const v = C.indexFrom(all.map(dv));                    // Best 8 aus 20: golf.de + alle App-Runden
     const o = C.indexFrom(off.map(dv));                    // offiziell berechnet: nur vorgabewirksame Runden
-    // Virtuell über alle getrackten Runden (gesamte Historie): Durchschnitt der besten 40 Prozent, mindestens 3 Runden
+    // Virtuell über alle getrackten Runden: Durchschnitt ALLER Differentials (golf.de + App, auch nicht wirksame), mindestens 3
     let allv = null;
     if (all.length >= 3) {
-      const k = Math.max(1, Math.round(all.length * 0.4));
-      const best = all.map(dv).sort((a, b) => a - b).slice(0, k);
-      allv = { index: Math.min(54, Math.round(best.reduce((s2, x) => s2 + x, 0) / k * 10) / 10), n: all.length, k };
+      const vals = all.map(dv);
+      allv = { index: Math.min(54, Math.round(vals.reduce((a2, b2) => a2 + b2, 0) / vals.length * 10) / 10), n: vals.length };
     }
     const rep = ix.data[0];
     const dev = rep && o ? Math.round((o.index - Number(rep.hcp_index)) * 10) / 10 : null;
@@ -49,10 +45,24 @@
     const last20Keys = new Set(off.slice(-20).map(x => x.played_on + '|' + Number(x.differential) + '|' + x.source));
 
     const tile = (label, val, sub, cls) => h('div', { class: 'tile ' + (cls || '') }, h('div', { class: 'tl' }, label), h('div', { class: 'tv' }, val), h('div', { class: 'ts' }, sub));
-    body.append(h('div', { class: 'tiles' },
-      tile('Handicap-Index (offiziell)', o ? f1(o.index) : '–', o ? 'Best ' + o.k + ' aus ' + o.n + ' vorgabewirksamen Runden' + (rep ? ' · golf.de meldet ' + f1(Number(rep.hcp_index)) + ' (' + fmtDate(rep.reported_on) + ')' : '') : 'mindestens 3 Runden nötig', 'blue'),
+    // Hero: offizieller Index mit Verlauf der letzten 20 offiziellen Differentials (gefüllt = zählt)
+    const ns = 'http://www.w3.org/2000/svg';
+    const last = off.slice(-20), usedSet = new Set(o ? o.usedIdx.map(i => i - (off.length - last.length)) : []);
+    const spark = document.createElementNS(ns, 'svg'); spark.setAttribute('viewBox', '0 0 320 72'); spark.setAttribute('class', 'spark'); spark.setAttribute('role', 'img'); spark.setAttribute('aria-label', 'Verlauf der letzten Differentials');
+    if (last.length >= 2) {
+      const vals = last.map(dv), mn = Math.min(...vals), mx = Math.max(...vals), rng = (mx - mn) || 1;
+      const X = i => 8 + i * (304 / (last.length - 1)), Y = v => 64 - (mx - v) / rng * 0 - (v - mn) / rng * 54;
+      const pl = document.createElementNS(ns, 'polyline'); pl.setAttribute('class', 'sl'); pl.setAttribute('points', vals.map((v, i) => X(i) + ',' + Y(v)).join(' ')); spark.append(pl);
+      vals.forEach((v, i) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', X(i)); c.setAttribute('cy', Y(v)); c.setAttribute('r', usedSet.has(i) ? 4.5 : 3.5); c.setAttribute('class', usedSet.has(i) ? 'sd1' : 'sd0'); const t = document.createElementNS(ns, 'title'); t.textContent = fmtDate(last[i].played_on) + ': ' + f1(v); c.append(t); spark.append(c); });
+    }
+    body.append(h('div', { class: 'hero' },
+      h('div', { class: 'hl' }, 'Handicap-Index (offiziell berechnet)'),
+      h('div', { class: 'hv' }, o ? f1(o.index) : '–'),
+      h('div', { class: 'hs' }, o ? 'Best ' + o.k + ' aus ' + o.n + ' vorgabewirksamen Runden' + (rep ? ' · golf.de meldet ' + f1(Number(rep.hcp_index)) + ' (' + fmtDate(rep.reported_on) + ')' : '') : 'mindestens 3 Runden nötig'),
+      last.length >= 2 ? spark : null));
+    body.append(h('div', { class: 'tiles n3' },
       tile('Virtuell: Best 8 aus 20', v ? f1(v.index) : '–', v ? 'alle getrackten Runden, die letzten ' + v.n + ' zählen' : 'mindestens 3 Runden nötig', 'green'),
-      tile('Virtuell: alle Runden', allv ? f1(allv.index) : '–', allv ? 'beste ' + allv.k + ' von ' + allv.n + ' Runden (40 Prozent)' : 'mindestens 3 Runden nötig', 'orange'),
+      tile('Virtuell: alle Runden', allv ? f1(allv.index) : '–', allv ? 'Durchschnitt aller ' + allv.n + ' getrackten Runden' : 'mindestens 3 Runden nötig', 'orange'),
       tile('Abweichung zu golf.de', dev == null ? '–' : (dev > 0 ? '+' : '') + f1(dev), dev == null ? 'golf.de-Index unten eintragen' : 'offiziell berechnet minus golf.de', 'purple')));
 
     const msg = h('p', { class: 'msg', role: 'status' });
