@@ -30,22 +30,30 @@
     if (err) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + err.message)); return; }
 
     const all = md.data, off = all.filter(x => x.official);
-    const v = C.indexFrom(all.map(x => Number(x.differential)));
-    const o = C.indexFrom(off.map(x => Number(x.differential)));
+    const dv = x => Number(x.differential);
+    const v = C.indexFrom(all.map(dv));                    // Best 8 aus 20: golf.de + alle App-Runden
+    const o = C.indexFrom(off.map(dv));                    // offiziell berechnet: nur vorgabewirksame Runden
+    // Virtuell über alle getrackten Runden (gesamte Historie): Durchschnitt der besten 40 Prozent, mindestens 3 Runden
+    let allv = null;
+    if (all.length >= 3) {
+      const k = Math.max(1, Math.round(all.length * 0.4));
+      const best = all.map(dv).sort((a, b) => a - b).slice(0, k);
+      allv = { index: Math.min(54, Math.round(best.reduce((s2, x) => s2 + x, 0) / k * 10) / 10), n: all.length, k };
+    }
     const rep = ix.data[0];
-    const dev = rep && v ? Math.round((v.index - Number(rep.hcp_index)) * 10) / 10 : null;
+    const dev = rep && o ? Math.round((o.index - Number(rep.hcp_index)) * 10) / 10 : null;
 
-    // Markierung "zählt": Zeilen der letzten 20 aus golf.de-Liste, die in usedIdx des virtuellen Index liegen
+    // Markierung "zählt": Zeilen der letzten 20, die in den besten 8 des offiziellen Index liegen
     const usedKeys = new Set();
-    if (v) v.usedIdx.forEach(i => { const x = all[i]; usedKeys.add(x.played_on + '|' + Number(x.differential) + '|' + x.source); });
-    const last20Keys = new Set(all.slice(-20).map(x => x.played_on + '|' + Number(x.differential) + '|' + x.source));
+    if (o) o.usedIdx.forEach(i => { const x = off[i]; usedKeys.add(x.played_on + '|' + Number(x.differential) + '|' + x.source); });
+    const last20Keys = new Set(off.slice(-20).map(x => x.played_on + '|' + Number(x.differential) + '|' + x.source));
 
     const tile = (label, val, sub, cls) => h('div', { class: 'tile ' + (cls || '') }, h('div', { class: 'tl' }, label), h('div', { class: 'tv' }, val), h('div', { class: 'ts' }, sub));
     body.append(h('div', { class: 'tiles' },
-      tile('Index laut golf.de', rep ? f1(Number(rep.hcp_index)) : '–', rep ? 'Stand ' + fmtDate(rep.reported_on) : 'noch nicht eingetragen', 'mint'),
-      tile('Virtuell (Best 8 aus 20)', v ? f1(v.index) : '–', v ? 'aus ' + v.n + ' Runden, die besten ' + v.k + ' zählen' : 'mindestens 3 Runden nötig', 'sky'),
-      tile('Nur vorgabewirksam', o ? f1(o.index) : '–', o ? 'aus ' + o.n + ' Runden' : 'mindestens 3 Runden nötig', 'sand'),
-      tile('Abweichung', dev == null ? '–' : (dev > 0 ? '+' : '') + f1(dev), dev == null ? 'golf.de-Index fehlt' : 'virtuell minus golf.de', 'rose')));
+      tile('Handicap-Index (offiziell)', o ? f1(o.index) : '–', o ? 'Best ' + o.k + ' aus ' + o.n + ' vorgabewirksamen Runden' + (rep ? ' · golf.de meldet ' + f1(Number(rep.hcp_index)) + ' (' + fmtDate(rep.reported_on) + ')' : '') : 'mindestens 3 Runden nötig', 'blue'),
+      tile('Virtuell: Best 8 aus 20', v ? f1(v.index) : '–', v ? 'alle getrackten Runden, die letzten ' + v.n + ' zählen' : 'mindestens 3 Runden nötig', 'green'),
+      tile('Virtuell: alle Runden', allv ? f1(allv.index) : '–', allv ? 'beste ' + allv.k + ' von ' + allv.n + ' Runden (40 Prozent)' : 'mindestens 3 Runden nötig', 'orange'),
+      tile('Abweichung zu golf.de', dev == null ? '–' : (dev > 0 ? '+' : '') + f1(dev), dev == null ? 'golf.de-Index unten eintragen' : 'offiziell berechnet minus golf.de', 'purple')));
 
     const msg = h('p', { class: 'msg', role: 'status' });
 
