@@ -249,3 +249,11 @@ button.big{min-height:58px;font-size:18px}
 .ypanel .yr b{flex:0 0 64px;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.ypanel{animation:none}}
 .bt{background:rgba(120,120,120,.16)}
+
+/* Lochnotizen */
+.hnote{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:16px;background:var(--sel);font-size:15px;line-height:1.4}
+.hnote:not(.has):not(.edit){background:none;padding:0}
+.hnote .small{align-self:flex-start;min-height:34px;font-size:14px;padding:0 12px}
+.hnote.edit{gap:8px}
+.noterow{display:flex;gap:10px;align-items:flex-start;padding:10px 0}
+.noterow input{width:100%;margin-top:6px}

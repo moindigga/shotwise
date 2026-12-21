@@ -99,7 +99,7 @@
   }
 
   // ---------- Runde ----------
-  async function loadRound(sb, id) {
+  async function loadRound(sb, id, me) {
     const [r, p, s] = await Promise.all([
       sb.from('rounds').select('*').eq('id', id).single(),
       sb.from('round_players').select('user_id,tee_name,course_rating,slope,hcp_index,playing_hcp,approved_at,distances,profiles!round_players_user_id_fkey(display_name)').eq('round_id', id),
@@ -112,12 +112,19 @@
       sb.from('clubs').select('id,name,user_id,sort,archived').in('user_id', ids).eq('archived', false).order('sort').order('name'),
       r.data.status === 'final' ? sb.from('round_results').select('*').eq('round_id', id) : Promise.resolve({ data: [] })]);
     const scores = {}; s.data.forEach(x => { scores[x.user_id + ':' + x.hole_no] = x; });
-    return { r: r.data, players, scores, clubs: cl.data || [], results: rs.data || [] };
+    // Persönliche Lochnotizen (privat). Fehlt die Tabelle (migration-05), bleibt der Block einfach aus.
+    let notes = [], noteOk = false, teeIdByName = {};
+    if (r.data.course_id && me) {
+      const [nt, tl] = await Promise.all([window.ShotwiseNotes ? window.ShotwiseNotes.load(sb, me, r.data.course_id) : Promise.resolve({ error: true, rows: [] }),
+        sb.from('course_tees').select('id,name').eq('course_id', r.data.course_id)]);
+      if (!nt.error && !tl.error) { notes = nt.rows; noteOk = true; (tl.data || []).forEach(x => { teeIdByName[x.name] = x.id; }); }
+    }
+    return { r: r.data, players, scores, clubs: cl.data || [], results: rs.data || [], notes, noteOk, teeIdByName };
   }
 
   async function roundScreen(root, sb, me, isAdmin, st) {
     let D;
-    try { D = await loadRound(sb, st.id); } catch (e) {
+    try { D = await loadRound(sb, st.id, me); } catch (e) {
       try { localStorage.removeItem('sw-last-round'); } catch (_) {} root.replaceChildren(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + errText(e)), h('button', { on: { click: () => render(root, sb, me, isAdmin) } }, 'Zurück')); return; }
     const r = D.r, holes = r.holes;
     try { localStorage.setItem('sw-last-round', r.id); } catch (_) {}
@@ -157,7 +164,7 @@
     const r = D.r, holes = r.holes;
     let pid = st.player && D.players.some(p => p.user_id === st.player) ? st.player : (D.players.some(p => p.user_id === me) ? me : D.players[0].user_id);
     let hole = st.hole || nextHole(D, pid);
-    let e = null, dirty = false, lastClub = {}, timer = null;
+    let e = null, dirty = false, lastClub = {}, timer = null, noteOpen = false;
     const dkey = () => 'sw-draft:' + r.id + ':' + pid + ':' + hole;
     const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }, del(k) { try { localStorage.removeItem(k); } catch (_) {} } };
     // Jede Änderung wird nach kurzer Pause automatisch gespeichert; zusätzlich liegt ein Entwurf lokal, falls das Speichern scheitert (z. B. kein Netz)
@@ -203,10 +210,35 @@
     async function goto(n, p) {
       if (dirty && !(await save())) return;
       if (p) pid = p;
-      hole = Math.min(18, Math.max(1, n)); load(); draw();
+      hole = Math.min(18, Math.max(1, n)); noteOpen = false; load(); draw();
     }
     const chip = (label, on, fn, extra) => h('button', { type: 'button', class: 'chip' + (extra ? ' ' + extra : ''), 'aria-pressed': String(!!on), on: { click: fn } }, label);
     const set = (k, v) => { e[k] = v; dirty = true; draw(); queue(); };
+
+    // Meine privaten Notizen zu diesem Loch (für meinen Tee und für alle Tees)
+    function notesBlock() {
+      if (!D.noteOk) return null;
+      const N = window.ShotwiseNotes, myP = D.players.find(p => p.user_id === me), teeId = myP ? D.teeIdByName[myP.tee_name] || null : null;
+      const nt = teeId ? N.find(D.notes, teeId, hole) : null, na = N.find(D.notes, null, hole);
+      const st2 = h('span', { class: 'muted' });
+      const field = (label, tId, cur) => {
+        const inp = h('input', { type: 'text', maxlength: 500, value: cur ? cur.body : '', placeholder: 'Notiz' });
+        let t = null;
+        const go = async () => { const x = await N.save(sb, me, D.notes, r.course_id, tId, hole, inp.value); if (x && x.error) say('Notiz speichern fehlgeschlagen: ' + errText(x.error)); else st2.textContent = 'Gespeichert'; };
+        inp.addEventListener('input', () => { st2.textContent = ''; clearTimeout(t); t = setTimeout(go, 700); });
+        inp.addEventListener('blur', () => { clearTimeout(t); go(); });
+        return h('label', null, label, inp);
+      };
+      if (noteOpen) {
+        return h('div', { class: 'hnote edit' }, h('div', { class: 'ql' }, 'Meine Notizen zu Loch ' + hole + ' (privat)'),
+          teeId ? field('Für Tee ' + myP.tee_name, teeId, nt) : null, field('Für alle Tees', null, na), h('div', { class: 'row spread' }, st2, h('button', { type: 'button', class: 'ghost', on: { click: () => { noteOpen = false; draw(); } } }, 'Fertig')));
+      }
+      const lines = [];
+      if (nt) lines.push(h('div', null, h('b', null, 'Tee ' + myP.tee_name + ': '), nt.body));
+      if (na) lines.push(h('div', null, h('b', null, 'Alle Tees: '), na.body));
+      return h('div', { class: 'hnote' + (lines.length ? ' has' : '') }, ...lines,
+        h('button', { type: 'button', class: 'ghost small', on: { click: () => { noteOpen = true; draw(); } } }, lines.length ? 'Notiz ändern' : '+ Notiz zum Loch'));
+    }
 
     function draw() {
       const hd = holes[hole - 1], pl = D.players.find(p => p.user_id === pid);
@@ -227,7 +259,7 @@
         h('button', { type: 'button', class: 'rbtn', 'aria-label': 'Ein Schlag mehr', on: { click: () => { if (e.strokes < 20) set('strokes', e.strokes + 1); } } }, '+'));
       const row = (label, kids) => h('div', { class: 'qrow' }, h('div', { class: 'ql' }, label), h('div', { class: 'chips' }, kids));
       const clubs = D.clubs.filter(c => c.user_id === pid);
-      const parts = [info, live, stepper,
+      const parts = [info, notesBlock(), live, stepper,
         row('Putts', [0, 1, 2, 3, 4, 5].map(n => chip(String(n), e.putts === n, () => set('putts', n)))),
         row('Strafschläge', [0, 1, 2, 3, 4, 5].map(n => chip(String(n), e.pen === n, () => set('pen', n)))),
         clubs.length ? row('Schläger vom Tee', clubs.map(c => chip(c.name, e.club === c.id, () => set('club', e.club === c.id ? null : c.id)))) : null,

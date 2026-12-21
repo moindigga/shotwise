@@ -7,11 +7,12 @@
   async function render(root, sb, me, sub) {
     sub = sub || 'bag';
     const seg = h('div', { class: 'seg', role: 'tablist' },
-      ['bag', 'yardage'].map(k => h('button', { role: 'tab', 'aria-selected': String(k === sub), on: { click: () => render(root, sb, me, k) } }, k === 'bag' ? 'Bag' : 'Yardage Book')));
+      ['bag', 'yardage', 'notizen'].map(k => h('button', { role: 'tab', 'aria-selected': String(k === sub), on: { click: () => render(root, sb, me, k) } }, k === 'bag' ? 'Bag' : k === 'yardage' ? 'Yardage Book' : 'Platznotizen')));
     root.replaceChildren(h('h2', null, 'Bag und Yardage Book'), seg);
     const body = h('div', { class: 'stack' });
     root.append(body);
     if (sub === 'bag') await bag(body, sb, me, () => render(root, sb, me, 'bag'));
+    else if (sub === 'notizen') await notizen(body, sb, me);
     else await yardage(body, sb, me, () => render(root, sb, me, 'yardage'));
   }
 
@@ -58,6 +59,41 @@
       formBox.replaceChildren(fm);
     }
     form(null);
+  }
+
+  // Persönliche Notizen je Platz, Tee und Loch (privat)
+  async function notizen(body, sb, me, st) {
+    st = st || {};
+    const N = window.ShotwiseNotes;
+    const cs = await sb.from('courses').select('id,name').order('name');
+    if (cs.error) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + cs.error.message)); return; }
+    if (!cs.data.length) { body.append(h('p', { class: 'muted' }, 'Es gibt noch keinen Platz.')); return; }
+    const courseId = st.course && cs.data.some(c => c.id === st.course) ? st.course : cs.data[0].id;
+    const [tl, hl, nt] = await Promise.all([
+      sb.from('course_tees').select('id,name').eq('course_id', courseId).order('name'),
+      sb.from('course_holes').select('hole_no,par,stroke_index').eq('course_id', courseId).order('hole_no'),
+      N.load(sb, me, courseId)]);
+    if (tl.error || hl.error) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + (tl.error || hl.error).message)); return; }
+    if (nt.error) { body.append(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Platznotizen brauchen migration-05.sql in Supabase.'))); return; }
+    const teeId = st.tee && tl.data.some(t => t.id === st.tee) ? st.tee : '';
+    const cSel = h('select', null, cs.data.map(c => h('option', Object.assign({ value: c.id }, c.id === courseId ? { selected: true } : {}), c.name)));
+    const tSel = h('select', null, h('option', Object.assign({ value: '' }, teeId === '' ? { selected: true } : {}), 'Alle Tees'), tl.data.map(t => h('option', Object.assign({ value: t.id }, t.id === teeId ? { selected: true } : {}), t.name)));
+    const again = s => { body.replaceChildren(); notizen(body, sb, me, s); };
+    cSel.addEventListener('change', () => again({ course: cSel.value }));
+    tSel.addEventListener('change', () => again({ course: courseId, tee: tSel.value }));
+    const msg = h('p', { class: 'msg', role: 'status' });
+    const list = h('ul', { class: 'list notes' });
+    hl.data.forEach(hd => {
+      const cur = N.find(nt.rows, teeId || null, hd.hole_no), gen = teeId ? N.find(nt.rows, null, hd.hole_no) : null;
+      const inp = h('input', { type: 'text', maxlength: 500, value: cur ? cur.body : '', placeholder: 'Notiz zu Loch ' + hd.hole_no });
+      const st2 = h('span', { class: 'muted' });
+      let t = null;
+      const go = async () => { const x = await N.save(sb, me, nt.rows, courseId, teeId || null, hd.hole_no, inp.value); if (x && x.error) { msg.className = 'msg err'; msg.textContent = 'Speichern fehlgeschlagen: ' + x.error.message; } else { msg.textContent = ''; st2.textContent = 'Gespeichert'; } };
+      inp.addEventListener('input', () => { st2.textContent = ''; clearTimeout(t); t = setTimeout(go, 700); });
+      inp.addEventListener('blur', () => { clearTimeout(t); go(); });
+      list.append(h('li', { class: 'noterow' }, h('div', { class: 'grow' }, h('div', { class: 'big' }, 'Loch ' + hd.hole_no, h('small', { class: 'muted' }, ' · Par ' + hd.par + ' · HCP ' + hd.stroke_index)), inp, gen ? h('div', { class: 'muted' }, 'Alle Tees: ' + gen.body) : null), st2));
+    });
+    body.append(h('div', { class: 'card' }, h('h3', null, 'Meine Notizen (privat)'), h('p', { class: 'muted' }, 'Erscheinen in der Runde beim jeweiligen Loch. "Alle Tees" gilt für jeden Abschlag.'), h('label', null, 'Platz', cSel), h('label', null, 'Abschlag', tSel)), h('div', { class: 'card' }, list), msg);
   }
 
   async function yardage(body, sb, me, again) {
