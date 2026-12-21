@@ -12,6 +12,19 @@
     const { data, error } = await sb.from('profiles').select('display_name').eq('id', me).single();
     if (error) { $('app-msg').textContent = 'Profil lesen fehlgeschlagen: ' + error.message; return; }
     $('dname').value = data.display_name;
+    systemCheck();
+  }
+
+  async function systemCheck() {
+    const el = $('check');
+    const out = [];
+    const a = await sb.from('profiles').select('is_admin').eq('id', me).single();
+    out.push(a.error ? 'Admin-Feld: FEHLT (' + a.error.message + ')' : 'Admin: ' + (a.data.is_admin ? 'ja' : 'nein'));
+    for (const t of ['courses', 'rounds', 'clubs', 'official_scores']) {
+      const r = await sb.from(t).select('id', { count: 'exact', head: true });
+      out.push(t + ': ' + (r.error ? 'FEHLT' : 'ok'));
+    }
+    el.textContent = 'Systemcheck: ' + out.join(' · ');
   }
 
   function show(session) {
