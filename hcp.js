@@ -16,11 +16,12 @@
 
   async function handicap(body, sb, me, again, uid) {
     uid = uid || me; const ro = uid !== me;
-    const [os, md, ix] = await Promise.all([
+    const [os, md, ix, rd] = await Promise.all([
       sb.from('official_scores').select('id,played_on,differential,gross,format,tournament,club_no,holes,round_id,created_at').eq('user_id', uid).order('played_on', { ascending: false }),
       (ro ? sb.from('all_differentials').select('played_on,differential,official,source,round_id,created_at').eq('user_id', uid) : sb.from('my_differentials').select('played_on,differential,official,source,round_id,created_at')).order('played_on').order('created_at'),
-      sb.from('official_index_reports').select('id,reported_on,hcp_index').eq('user_id', uid).order('reported_on', { ascending: false }).limit(1)]);
-    const err = os.error || md.error || ix.error;
+      sb.from('official_index_reports').select('id,reported_on,hcp_index').eq('user_id', uid).order('reported_on', { ascending: false }).limit(1),
+      sb.from('rounds').select('id,course_name,played_on,status,format,counts_for_handicap,round_players!inner(user_id)').eq('round_players.user_id', uid)]);
+    const err = os.error || md.error || ix.error || rd.error;
     if (err) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + err.message)); return; }
 
     const all = md.data, off = all.filter(x => x.official);
@@ -79,25 +80,35 @@
       again();
     });
 
-    // Scoring-Record-Liste
+    // Alle Runden: golf.de-Einträge plus alle in der App gespielten Runden (wirksam oder nicht, auch noch nicht finale)
     const list = h('ul', { class: 'list rec' });
-    os.data.forEach((r, i) => {
-      const key = r.played_on + '|' + Number(r.differential) + '|golfde';
-      const counts = usedKeys.has(key);
+    const linked = new Set(os.data.filter(x => x.round_id).map(x => x.round_id));
+    const diffByRound = {}; all.forEach(x => { if (x.source === 'app' && x.round_id) diffByRound[x.round_id] = x; });
+    const items = os.data.map(r => ({ kind: 'golfde', id: r.id, date: r.played_on, title: r.tournament || 'golf.de-Eintrag', sd: Number(r.differential), fmt: r.format === 'S' ? 'Stableford' : (r.format === 'Z' ? 'Zählspiel' : null), gross: r.gross, official: true, final: true, key: r.played_on + '|' + Number(r.differential) + '|golfde' }));
+    rd.data.filter(r => !linked.has(r.id)).forEach(r => {
+      const d = diffByRound[r.id];
+      items.push({ kind: 'app', id: r.id, date: r.played_on, title: r.course_name, sd: d ? Number(d.differential) : null, fmt: r.format === 'stableford' ? 'Stableford' : 'Zählspiel', official: !!r.counts_for_handicap, final: r.status === 'final', status: r.status, key: d ? r.played_on + '|' + Number(d.differential) + '|app' : null });
+    });
+    items.sort((p, q) => p.date < q.date ? 1 : p.date > q.date ? -1 : 0);
+    items.forEach(r => {
+      const counts = r.key && r.official && usedKeys.has(r.key);
+      const inLast20 = r.key && r.official && last20Keys.has(r.key);
+      const notes = [fmtDate(r.date), r.kind === 'golfde' ? 'golf.de' : 'App-Runde', r.fmt, r.gross != null ? r.gross + ' Schläge' : null,
+        r.kind === 'app' && !r.official ? 'nicht vorgabewirksam, nur virtuell' : null,
+        r.kind === 'app' && !r.final ? (r.status === 'open' ? 'offen, zählt noch nicht' : 'wartet auf Freigabe, zählt noch nicht') : null,
+        counts ? 'zählt fürs Handicap' : (r.official && r.key && !inLast20 ? 'außerhalb der letzten 20' : null)].filter(Boolean);
       const del = ro ? null : h('button', { class: 'ghost danger', 'aria-label': 'Eintrag löschen' }, 'Löschen');
       let armed = false;
       if (del) del.addEventListener('click', async () => {
-        if (!armed) { armed = true; del.textContent = 'Sicher?'; return; }
-        const d = await sb.from('official_scores').delete().eq('id', r.id);
-        if (d.error) { msg.className = 'msg err'; msg.textContent = d.error.message; } else again();
+        if (!armed) { armed = true; del.textContent = r.kind === 'app' ? 'Runde für ALLE Mitspieler löschen?' : 'Sicher?'; return; }
+        const d = r.kind === 'golfde' ? await sb.from('official_scores').delete().eq('id', r.id) : await sb.from('rounds').delete().eq('id', r.id);
+        if (d.error) { msg.className = 'msg err'; msg.textContent = 'Löschen fehlgeschlagen: ' + d.error.message; armed = false; del.textContent = 'Löschen'; } else again();
       });
-      list.append(h('li', { class: counts ? 'counts' : (last20Keys.has(key) ? '' : 'old') },
-        h('div', { class: 'grow' },
-          h('div', { class: 'big' }, r.tournament || 'Runde'),
-          h('div', { class: 'muted' }, [fmtDate(r.played_on), r.format === 'S' ? 'Stableford' : (r.format === 'Z' ? 'Zählspiel' : null), r.gross != null ? r.gross + ' Schläge' : null, counts ? 'zählt' : (last20Keys.has(key) ? null : 'außerhalb der letzten 20')].filter(Boolean).join(' · '))),
-        h('div', { class: 'sd' }, f1(Number(r.differential)), h('small', null, ' SD')), del));
+      list.append(h('li', { class: counts ? 'counts' : (r.official && inLast20 ? '' : 'old') },
+        h('div', { class: 'grow' }, h('div', { class: 'big' }, r.title), h('div', { class: 'muted' }, notes.join(' · '))),
+        h('div', { class: 'sd' }, r.sd == null ? '–' : f1(r.sd), h('small', null, ' SD')), del));
     });
-    if (!os.data.length) list.append(h('li', { class: 'muted pad' }, 'Noch keine Einträge.'));
+    if (!items.length) list.append(h('li', { class: 'muted pad' }, 'Noch keine Runden.'));
 
     // Eintrag hinzufügen
     const f = {
@@ -122,7 +133,7 @@
     });
 
     body.append(
-      h('div', { class: 'card' }, h('h3', null, 'Scoring Record'), h('p', { class: 'muted' }, 'Die golf.de-Zahl gilt. Die App rechnet Best 8 aus 20 daneben, inklusive App-Runden.'), list));
+      h('div', { class: 'card' }, h('h3', null, 'Runden'), h('p', { class: 'muted' }, 'Alle gespielten Runden: golf.de-Einträge und App-Runden. Fett markiert zählen fürs offizielle Handicap (Best 8 der letzten 20 vorgabewirksamen). Nicht wirksame Runden zählen nur fürs virtuelle Handicap.'), list));
     if (!ro) body.append(ixForm, addForm, msg);
   }
   window.ShotwiseHcp = { render };

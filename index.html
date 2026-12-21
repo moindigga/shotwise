@@ -3,14 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://bpnayxwsbrbdibrqqaru.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://bpnayxwsbrbdibrqqaru.supabase.co; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#f3f4fb">
+<meta name="theme-color" content="#f4f4f4">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="shotwise">
 <title>shotwise</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <section id="login" class="login" hidden>
+  <img class="logo" src="icon-192.png" alt="" width="96" height="96">
   <h1 class="brand">shotwise</h1>
   <p class="tag">Runden tracken. Besser spielen.</p>
   <form id="login-form" class="card" autocomplete="on">
@@ -22,7 +28,7 @@
 </section>
 
 <div id="app" hidden>
-  <header class="top"><div class="left"><button id="back" type="button" aria-label="Zurück" hidden>‹ Zurück</button><span class="brand">shotwise</span></div><span id="who" class="muted"></span></header>
+  <header class="top"><div class="left"><button id="back" type="button" aria-label="Zurück" hidden>‹ Zurück</button><img class="logo" src="icon-192.png" alt="" width="34" height="34"><span class="brand">shotwise</span></div><span id="who" class="muted"></span></header>
   <main id="view"></main>
   <nav class="tabs" aria-label="Hauptmenü">
     <button data-tab="runde"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 4L16 12H5"/></svg><span>Runde</span></button>
