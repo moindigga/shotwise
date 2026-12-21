@@ -158,9 +158,14 @@
     function nextHole(D2, p) { for (let i = 1; i <= 18; i++) if (!D2.scores[p + ':' + i]) return i; return 18; }
     function load() {
       const hd = holes[hole - 1], s = D.scores[pid + ':' + hole];
-      e = s ? { strokes: s.strokes, putts: s.putts, pen: s.penalties, lost: s.lost_balls, club: s.tee_club_id, fir: s.fir, miss: s.gir_miss, ud: s.up_down, note: s.note || '' }
-        : { strokes: hd.par, putts: 2, pen: 0, lost: 0, club: lastClub[pid] || null, fir: hd.par >= 4 ? 'hit' : null, miss: null, ud: null, note: '' };
+      e = s ? { strokes: s.strokes, putts: s.putts, pen: s.penalties, lost: s.lost_balls, club: s.tee_club_id, fir: s.fir, miss: s.gir_miss, ud: s.up_down, note: s.note || '', girOv: s.gir_override == null ? null : s.gir_override, hasOv: 'gir_override' in s }
+        : { strokes: hd.par, putts: 2, pen: 0, lost: 0, club: lastClub[pid] || null, fir: hd.par >= 4 ? 'hit' : null, miss: null, ud: null, note: '', girOv: null, hasOv: false };
       dirty = !s;   // Vorbelegung zählt als zu speichern
+    }
+    function toPar(p) {   // aktueller Stand zu Par: gespeicherte Löcher plus das gerade bearbeitete
+      let d = 0, n = 0, g = 0;
+      holes.forEach((hd, i) => { const sc = (i + 1 === hole && p === pid) ? e : D.scores[p + ':' + (i + 1)]; if (sc) { d += sc.strokes - hd.par; g += sc.strokes; n++; } });
+      return { d, n, g };
     }
     function validate() {
       if (e.putts + e.pen + 1 > e.strokes) return 'Schläge müssen mindestens Putts plus Strafschläge plus 1 sein.';
@@ -168,12 +173,14 @@
     }
     async function save() {
       const bad = validate(); if (bad) { say(bad); return false; }
-      const par = holes[hole - 1].par, gir = (e.strokes - e.putts) <= par - 2;
+      const par = holes[hole - 1].par, gir = e.girOv != null ? e.girOv : (e.strokes - e.putts) <= par - 2;
       const row = { round_id: r.id, user_id: pid, hole_no: hole, strokes: e.strokes, putts: e.putts, penalties: e.pen, lost_balls: e.lost,
         tee_club_id: e.club || null, fir: par >= 4 ? (e.fir || null) : null, gir_miss: gir ? null : (e.miss || null), up_down: gir ? null : (e.ud == null ? null : e.ud), note: e.note.trim() || null };
+      if (e.girOv != null || e.hasOv) row.gir_override = e.girOv;   // Spalte nur ansprechen, wenn genutzt (migration-03)
       const x = await sb.from('hole_scores').upsert(row, { onConflict: 'round_id,user_id,hole_no' });
       if (x.error) { say('Speichern fehlgeschlagen: ' + errText(x.error)); return false; }
       D.scores[pid + ':' + hole] = Object.assign({}, row, { gir_hit: gir });
+      if (row.gir_override !== undefined) e.hasOv = true;
       if (e.club) lastClub[pid] = e.club;
       dirty = false; say('', true);
       return true;
@@ -189,13 +196,15 @@
     function draw() {
       const hd = holes[hole - 1], pl = D.players.find(p => p.user_id === pid);
       const par = hd.par, sr = C.received(pl.playing_hcp, hd.si);
-      const gir = (e.strokes - e.putts) <= par - 2;
+      const gir = e.girOv != null ? e.girOv : (e.strokes - e.putts) <= par - 2;
+      const tp = toPar(pid);
       const bar = h('div', { class: 'holes' }, holes.map((x, i) => {
         const saved = !!D.scores[pid + ':' + (i + 1)];
         return h('button', { type: 'button', class: 'hb' + (saved ? ' saved' : '') + (i + 1 === hole ? ' cur' : ''), 'aria-label': 'Loch ' + (i + 1), 'aria-current': i + 1 === hole ? 'true' : null, on: { click: () => goto(i + 1) } }, String(i + 1));
       }));
       const who = D.players.length > 1 ? h('div', { class: 'seg' }, D.players.map(p => h('button', { 'aria-selected': String(p.user_id === pid), on: { click: () => goto(hole, p.user_id) } }, p.profiles ? p.profiles.display_name : '?'))) : null;
       const meters = Array.isArray(pl.distances) && pl.distances[hole - 1] ? pl.distances[hole - 1] + ' m · ' : '';
+      const live = h('div', { class: 'live ' + (tp.d > 0 ? 'over' : tp.d < 0 ? 'under' : 'even') }, 'Aktuell ' + (tp.d > 0 ? '+' + tp.d : tp.d === 0 ? 'Par' : String(tp.d)), h('small', null, ' · ' + tp.n + (tp.n === 1 ? ' Loch · ' : ' Löcher · ') + tp.g + ' Schläge'));
       const info = h('div', { class: 'holeinfo' }, h('div', { class: 'hn' }, 'Loch ' + hole), h('div', { class: 'muted' }, meters + 'Par ' + par + ' · HCP ' + hd.si + (sr ? ' · Vorgabe ' + (sr > 0 ? '+' : '') + sr : '')));
       const stepper = h('div', { class: 'stepper' },
         h('button', { type: 'button', class: 'rbtn', 'aria-label': 'Ein Schlag weniger', on: { click: () => { if (e.strokes > 1) set('strokes', e.strokes - 1); } } }, '−'),
@@ -203,12 +212,13 @@
         h('button', { type: 'button', class: 'rbtn', 'aria-label': 'Ein Schlag mehr', on: { click: () => { if (e.strokes < 20) set('strokes', e.strokes + 1); } } }, '+'));
       const row = (label, kids) => h('div', { class: 'qrow' }, h('div', { class: 'ql' }, label), h('div', { class: 'chips' }, kids));
       const clubs = D.clubs.filter(c => c.user_id === pid);
-      const parts = [info, stepper,
+      const parts = [info, live, stepper,
         row('Putts', [0, 1, 2, 3, 4, 5].map(n => chip(String(n), e.putts === n, () => set('putts', n)))),
         row('Strafschläge', [0, 1, 2, 3, 4, 5].map(n => chip(String(n), e.pen === n, () => set('pen', n)))),
         clubs.length ? row('Schläger vom Tee', clubs.map(c => chip(c.name, e.club === c.id, () => set('club', e.club === c.id ? null : c.id)))) : null,
         par >= 4 ? row('Fairway', [['hit', 'Getroffen'], ['left', 'Links'], ['right', 'Rechts'], ['short', 'Kurz'], ['long', 'Lang']].map(([k, t]) => chip(t, e.fir === k, () => set('fir', e.fir === k ? null : k)))) : null,
-        h('div', { class: 'girline ' + (gir ? 'yes' : 'no') }, gir ? 'Grün getroffen (GIR)' : 'Grün verfehlt'),
+        h('div', { class: 'girline ' + (gir ? 'yes' : 'no') }, (gir ? 'Grün getroffen (GIR)' : 'Grün verfehlt') + (e.girOv != null ? ' · von Hand' : ' · automatisch')),
+        row('Grün', [[null, 'Automatisch'], [true, 'Getroffen'], [false, 'Verfehlt']].map(([k, t]) => chip(t, e.girOv === k, () => set('girOv', k)))),
         gir ? null : row('Grün verfehlt nach', [['left', 'Links'], ['right', 'Rechts'], ['short', 'Kurz'], ['long', 'Lang']].map(([k, t]) => chip(t, e.miss === k, () => set('miss', e.miss === k ? null : k)))),
         gir ? null : row('Up-and-Down', [[true, 'Geschafft'], [false, 'Nicht geschafft']].map(([k, t]) => chip(t, e.ud === k, () => set('ud', e.ud === k ? null : k)))),
         h('details', { class: 'more' }, h('summary', null, 'Mehr: verlorene Bälle, Bemerkung'),
@@ -226,12 +236,12 @@
   function karte(body, D) {
     const r = D.r, holes = r.holes;
     D.players.forEach(p => {
-      let gross = 0, pts = 0, n = 0, outG = 0, inG = 0, outP = 0, inP = 0;
+      let gross = 0, pts = 0, n = 0, outG = 0, inG = 0, outP = 0, inP = 0, parSum = 0;
       const rows = holes.map((hd, i) => {
         const s = D.scores[p.user_id + ':' + (i + 1)];
         const sr = C.received(p.playing_hcp, hd.si);
         let cell = '–', pt = '';
-        if (s) { cell = mark(s.strokes, hd.par); const q = Math.max(0, 2 + hd.par + sr - s.strokes); pt = String(q); gross += s.strokes; pts += q; n++; if (i < 9) { outG += s.strokes; outP += q; } else { inG += s.strokes; inP += q; } }
+        if (s) { cell = mark(s.strokes, hd.par); const q = Math.max(0, 2 + hd.par + sr - s.strokes); pt = String(q); parSum += hd.par; gross += s.strokes; pts += q; n++; if (i < 9) { outG += s.strokes; outP += q; } else { inG += s.strokes; inP += q; } }
         return h('tr', null, h('td', null, String(i + 1)), h('td', null, String(hd.par)), h('td', null, String(hd.si)), h('td', { class: 'sc' }, cell), h('td', null, pt));
       });
       const sum = (t, g, q) => h('tr', { class: 'tot' }, h('td', { colspan: 3 }, t), h('td', null, String(g)), h('td', null, String(q)));
@@ -241,6 +251,7 @@
         h('div', { class: 'muted' }, p.tee_name + ' · CR ' + p.course_rating + ' · Slope ' + p.slope + ' · Index ' + p.hcp_index + ' · Vorgabe ' + p.playing_hcp),
         h('div', { class: 'scroll' }, h('table', { class: 'sctab' }, h('thead', null, h('tr', null, h('th', null, 'Loch'), h('th', null, 'Par'), h('th', null, 'HCP'), h('th', null, 'Schläge'), h('th', null, 'Pkt.'))),
           h('tbody', null, rows.slice(0, 9), sum('Out', outG, outP), rows.slice(9), sum('In', inG, inP), sum('Gesamt', gross, pts)))),
+        n ? h('div', { class: 'live ' + (gross - parSum > 0 ? 'over' : gross - parSum < 0 ? 'under' : 'even') }, (n < 18 ? 'Aktuell ' : 'Gesamt ') + (gross - parSum > 0 ? '+' + (gross - parSum) : gross - parSum === 0 ? 'Par' : String(gross - parSum)), h('small', null, ' zu Par · ' + n + (n === 1 ? ' Loch' : ' Löcher'))) : null,
         n < 18 ? h('p', { class: 'muted' }, n + ' von 18 Löchern erfasst.') : null,
         res ? h('div', { class: 'chips' }, pill('Brutto ' + res.gross, ''), pill('Stableford ' + res.stableford, ''), pill('Bereinigt ' + res.ags, ''), pill('Differential ' + String(res.differential).replace('.', ','), 'pos')) : null));
     });

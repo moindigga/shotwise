@@ -199,3 +199,11 @@ button.big{min-height:58px;font-size:18px}
  .bt{background:rgba(255,255,255,.08)}
  .tdot{fill:#161a33}.brand{background:linear-gradient(135deg,#9aa9ff,#c4b5fd);-webkit-background-clip:text;background-clip:text}
 }
+
+/* Live-Stand zu Par */
+.live{display:inline-flex;align-items:baseline;gap:4px;align-self:flex-start;padding:6px 14px;border-radius:999px;font-weight:700;font-size:1.05rem;background:var(--tint,#eef0fb);color:var(--text,#1c1e33)}
+.live small{font-weight:500;font-size:.8rem;opacity:.75}
+.live.over{background:#fde8e4;color:#8a2a1c}.live.under{background:#e0f5ea;color:#12663a}.live.even{background:#e6ecff;color:#243a8a}
+@media (prefers-color-scheme:dark){.live.over{background:#4a2420;color:#ffc9bf}.live.under{background:#163b2a;color:#a8ecc7}.live.even{background:#232c5c;color:#c4d0ff}}
+.cmp th,.cmp td{white-space:nowrap}.cmp td:first-child{font-weight:600}
+.users .item{width:100%}

@@ -47,7 +47,33 @@
       msg.textContent = u.error ? 'Speichern fehlgeschlagen: ' + u.error.message : 'Gespeichert.';
     });
     const out = h('button', { class: 'danger', on: { click: () => sb.auth.signOut() } }, 'Abmelden');
-    root.replaceChildren(h('h2', null, 'Profil'), form, h('p', { class: 'muted' }, 'Rolle: ' + (isAdmin ? 'Admin' : 'Spieler')), out);
+    const parts = [h('h2', null, 'Profil'), form, h('p', { class: 'muted' }, 'Rolle: ' + (isAdmin ? 'Admin' : 'Spieler'))];
+    if (isAdmin) {
+      const us = await sb.from('profiles').select('id,display_name,is_admin').order('display_name');
+      const ul = h('ul', { class: 'list users' });
+      (us.data || []).forEach(u => ul.append(h('li', null, h('button', { class: 'item rowitem', on: { click: () => userView(root, u) } },
+        h('div', { class: 'avatar a' + (1 + (u.display_name.length % 5)) }, (u.display_name || '?').charAt(0).toUpperCase()),
+        h('div', { class: 'grow' }, h('div', { class: 'big' }, u.display_name), h('div', { class: 'muted' }, u.is_admin ? 'Admin' : 'Spieler')),
+        h('span', { class: 'muted' }, '›')))));
+      parts.push(h('div', { class: 'card' }, h('h3', null, 'Alle Nutzer'), us.error ? h('p', { class: 'msg err' }, us.error.message) : ul, h('p', { class: 'muted' }, 'Tippen: Handicap und Auswertung dieses Nutzers ansehen.')));
+    }
+    parts.push(out);
+    root.replaceChildren(...parts);
+  }
+
+  // Admin: Daten eines anderen Nutzers ansehen (nur lesen)
+  function userView(root, u) {
+    Nav.set(() => profil(root));
+    const seg = h('div', { class: 'seg', role: 'tablist' });
+    const box = h('div', { class: 'stack' });
+    const show = k => {
+      [...seg.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.k === k)));
+      box.replaceChildren();
+      if (k === 'handicap') window.ShotwiseHcp.render(box, sb, me, u.id); else window.ShotwiseStats.renderEval(box, sb, me, u.id);
+    };
+    [['handicap', 'Handicap'], ['auswertung', 'Auswertung']].forEach(([k, t]) => seg.append(h('button', { role: 'tab', 'data-k': k, on: { click: () => show(k) } }, t)));
+    root.replaceChildren(h('h2', null, 'Ansicht: ' + u.display_name), h('p', { class: 'muted' }, 'Nur lesen.'), seg, box);
+    show('handicap');
   }
 
   async function go(t) {
@@ -61,7 +87,8 @@
     if (tab === 'plaetze') return window.ShotwiseCourses.render(root, sb);
     if (tab === 'profil') return profil(root);
     if (tab === 'runde') return window.ShotwiseRounds.render(root, sb, me, isAdmin);
-    if (tab === 'auswertung') return window.ShotwiseHcp.render(root, sb, me);
+    if (tab === 'handicap') return window.ShotwiseHcp.render(root, sb, me);
+    if (tab === 'auswertung') return window.ShotwiseStats.renderEval(root, sb, me);
     if (tab === 'bag') return window.ShotwiseBag.render(root, sb, me);
   }
 

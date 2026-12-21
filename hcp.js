@@ -5,24 +5,21 @@
   const fmtDate = s => { const [y, m, d] = s.split('-'); return d + '.' + m + '.' + y; };
   const f1 = v => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
 
-  async function render(root, sb, me, sub) {
-    sub = sub || 'handicap';
-    const seg = h('div', { class: 'seg', role: 'tablist' },
-      [['handicap', 'Handicap'], ['statistik', 'Statistik']].map(([k, t]) => h('button', { role: 'tab', 'aria-selected': String(k === sub), on: { click: () => render(root, sb, me, k) } }, t)));
-    root.replaceChildren(h('h2', null, 'Auswertung'), seg);
+  // uid = Nutzer, dessen Daten gezeigt werden (Standard: ich). Fremde Ansicht ist nur lesend.
+  async function render(root, sb, me, uid) {
+    uid = uid || me;
+    root.replaceChildren(h('h2', null, 'Handicap'));
     const body = h('div', { class: 'stack' });
     root.append(body);
-    if (sub === 'statistik') return stats(body, sb, me);
-    return handicap(body, sb, me, () => render(root, sb, me, 'handicap'));
+    return handicap(body, sb, me, () => render(root, sb, me, uid), uid);
   }
 
-  function stats(body, sb, me) { return window.ShotwiseStats.render(body, sb, me); }
-
-  async function handicap(body, sb, me, again) {
+  async function handicap(body, sb, me, again, uid) {
+    uid = uid || me; const ro = uid !== me;
     const [os, md, ix] = await Promise.all([
-      sb.from('official_scores').select('id,played_on,differential,gross,format,tournament,club_no,holes,round_id,created_at').eq('user_id', me).order('played_on', { ascending: false }),
-      sb.from('my_differentials').select('played_on,differential,official,source,round_id,created_at').order('played_on').order('created_at'),
-      sb.from('official_index_reports').select('id,reported_on,hcp_index').eq('user_id', me).order('reported_on', { ascending: false }).limit(1)]);
+      sb.from('official_scores').select('id,played_on,differential,gross,format,tournament,club_no,holes,round_id,created_at').eq('user_id', uid).order('played_on', { ascending: false }),
+      (ro ? sb.from('all_differentials').select('played_on,differential,official,source,round_id,created_at').eq('user_id', uid) : sb.from('my_differentials').select('played_on,differential,official,source,round_id,created_at')).order('played_on').order('created_at'),
+      sb.from('official_index_reports').select('id,reported_on,hcp_index').eq('user_id', uid).order('reported_on', { ascending: false }).limit(1)]);
     const err = os.error || md.error || ix.error;
     if (err) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + err.message)); return; }
 
@@ -56,12 +53,12 @@
       vals.forEach((v, i) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', X(i)); c.setAttribute('cy', Y(v)); c.setAttribute('r', usedSet.has(i) ? 4.5 : 3.5); c.setAttribute('class', usedSet.has(i) ? 'sd1' : 'sd0'); const t = document.createElementNS(ns, 'title'); t.textContent = fmtDate(last[i].played_on) + ': ' + f1(v); c.append(t); spark.append(c); });
     }
     body.append(h('div', { class: 'hero' },
-      h('div', { class: 'hl' }, 'Handicap-Index (offiziell berechnet)'),
+      h('div', { class: 'hl' }, 'Offizieller Index (nur vorgabewirksame Runden)'),
       h('div', { class: 'hv' }, o ? f1(o.index) : '–'),
-      h('div', { class: 'hs' }, o ? 'Best ' + o.k + ' aus ' + o.n + ' vorgabewirksamen Runden' + (rep ? ' · golf.de meldet ' + f1(Number(rep.hcp_index)) + ' (' + fmtDate(rep.reported_on) + ')' : '') : 'mindestens 3 Runden nötig'),
+      h('div', { class: 'hs' }, o ? 'Best ' + o.k + ' aus ' + o.n + ' vorgabewirksamen Runden. Nicht wirksame Runden ändern ihn nicht.' + (rep ? ' · golf.de meldet ' + f1(Number(rep.hcp_index)) + ' (' + fmtDate(rep.reported_on) + ')' : '') : 'mindestens 3 Runden nötig'),
       last.length >= 2 ? spark : null));
     body.append(h('div', { class: 'tiles n3' },
-      tile('Virtuell: Best 8 aus 20', v ? f1(v.index) : '–', v ? 'alle getrackten Runden, die letzten ' + v.n + ' zählen' : 'mindestens 3 Runden nötig', 'green'),
+      tile('Virtuell: Best 8 aus 20', v ? f1(v.index) : '–', v ? 'inkl. nicht wirksamer Runden, die letzten ' + v.n + ' zählen' : 'mindestens 3 Runden nötig', 'green'),
       tile('Virtuell: alle Runden', allv ? f1(allv.index) : '–', allv ? 'Durchschnitt aller ' + allv.n + ' getrackten Runden' : 'mindestens 3 Runden nötig', 'orange'),
       tile('Abweichung zu golf.de', dev == null ? '–' : (dev > 0 ? '+' : '') + f1(dev), dev == null ? 'golf.de-Index unten eintragen' : 'offiziell berechnet minus golf.de', 'purple')));
 
@@ -87,9 +84,9 @@
     os.data.forEach((r, i) => {
       const key = r.played_on + '|' + Number(r.differential) + '|golfde';
       const counts = usedKeys.has(key);
-      const del = h('button', { class: 'ghost danger', 'aria-label': 'Eintrag löschen' }, 'Löschen');
+      const del = ro ? null : h('button', { class: 'ghost danger', 'aria-label': 'Eintrag löschen' }, 'Löschen');
       let armed = false;
-      del.addEventListener('click', async () => {
+      if (del) del.addEventListener('click', async () => {
         if (!armed) { armed = true; del.textContent = 'Sicher?'; return; }
         const d = await sb.from('official_scores').delete().eq('id', r.id);
         if (d.error) { msg.className = 'msg err'; msg.textContent = d.error.message; } else again();
@@ -125,8 +122,8 @@
     });
 
     body.append(
-      h('div', { class: 'card' }, h('h3', null, 'Scoring Record'), h('p', { class: 'muted' }, 'Die golf.de-Zahl gilt. Die App rechnet Best 8 aus 20 daneben, inklusive App-Runden.'), list),
-      ixForm, addForm, msg);
+      h('div', { class: 'card' }, h('h3', null, 'Scoring Record'), h('p', { class: 'muted' }, 'Die golf.de-Zahl gilt. Die App rechnet Best 8 aus 20 daneben, inklusive App-Runden.'), list));
+    if (!ro) body.append(ixForm, addForm, msg);
   }
   window.ShotwiseHcp = { render };
 })();
