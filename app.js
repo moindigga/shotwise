@@ -76,7 +76,9 @@
     show('handicap');
   }
 
+  let boot = true;
   async function go(t) {
+    const first = boot; boot = false;
     Nav.clear();
     tab = (t === 'plaetze' && !isAdmin) ? 'runde' : t;
     document.querySelectorAll('.tabs button').forEach(b => {
@@ -87,7 +89,12 @@
     $('view').replaceChildren(root);
     if (tab === 'plaetze') return window.ShotwiseCourses.render(root, sb);
     if (tab === 'profil') return profil(root);
-    if (tab === 'runde') return window.ShotwiseRounds.render(root, sb, me, isAdmin);
+    if (tab === 'runde') {
+      // Nach Neuladen zurück in die zuletzt geöffnete Runde
+      let last = null; if (first) { try { last = localStorage.getItem('sw-last-round'); } catch (_) {} }
+      return window.ShotwiseRounds.render(root, sb, me, isAdmin, last ? { screen: 'round', id: last } : undefined);
+    }
+    boot = false;
     if (tab === 'handicap') return window.ShotwiseHcp.render(root, sb, me);
     if (tab === 'auswertung') return window.ShotwiseStats.renderEval(root, sb, me);
     if (tab === 'bag') return window.ShotwiseBag.render(root, sb, me);

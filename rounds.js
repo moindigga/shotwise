@@ -27,6 +27,7 @@
 
   async function list(root, sb, me, isAdmin) {
     nav().clear();
+    try { localStorage.removeItem('sw-last-round'); } catch (_) {}
     root.replaceChildren(h('h2', null, 'Runden'));
     const r = await sb.from('rounds').select('id,course_name,played_on,status,format,counts_for_handicap,created_by,round_players(user_id,profiles!round_players_user_id_fkey(display_name))').order('played_on', { ascending: false }).order('created_at', { ascending: false }).limit(60);
     if (r.error) { root.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + r.error.message)); return; }
@@ -66,9 +67,11 @@
     const tee = h('select');
     const date = h('input', { type: 'date', required: true, value: todayIso() });
     const fmt = h('select', null, h('option', { value: 'zaehlspiel' }, 'Zählspiel'), h('option', { value: 'stableford' }, 'Stableford'));
-    const wirk = h('input', { type: 'checkbox', checked: true });
+    const wirk = h('input', { type: 'checkbox' });   // Standard: NICHT vorgabewirksam
+    const wirkTxt = h('span', null, 'Vorgabewirksam: NEIN (zählt nur virtuell)');
     const index = h('input', { type: 'text', inputmode: 'decimal', required: true, value: idx != null ? String(idx).replace('.', ',') : '', placeholder: '10,1' });
-    wirk.addEventListener('change', () => { if (!wirk.checked) fmt.value = 'zaehlspiel'; fmt.disabled = !wirk.checked; });
+    fmt.disabled = true;
+    wirk.addEventListener('change', () => { if (!wirk.checked) fmt.value = 'zaehlspiel'; fmt.disabled = !wirk.checked; wirkTxt.textContent = wirk.checked ? 'Vorgabewirksam: JA (zählt fürs offizielle Handicap)' : 'Vorgabewirksam: NEIN (zählt nur virtuell)'; });
     async function loadTees() {
       const t = await sb.from('course_tees').select('id,name,course_rating,slope').eq('course_id', course.value).order('name');
       tee.replaceChildren(...(t.data || []).map(x => h('option', { value: x.id }, x.name + ' (CR ' + x.course_rating + ' / Slope ' + x.slope + ')')));
@@ -77,7 +80,7 @@
     const go = h('button', { type: 'submit', class: 'primary' }, 'Runde starten');
     const form = h('form', { class: 'card' },
       h('label', null, 'Platz', course), h('label', null, 'Abschlag (Tee)', tee), h('label', null, 'Datum', date),
-      h('label', { class: 'check' }, wirk, h('span', null, 'Vorgabewirksam')),
+      h('label', { class: 'check' }, wirk, wirkTxt),
       h('label', null, 'Format', fmt),
       h('label', null, 'Dein Handicap-Index', index),
       h('p', { class: 'muted' }, 'Nicht vorgabewirksame Runden zählen immer als Zählspiel. Mitspieler fügst du in der Runde hinzu.'),
@@ -114,8 +117,10 @@
 
   async function roundScreen(root, sb, me, isAdmin, st) {
     let D;
-    try { D = await loadRound(sb, st.id); } catch (e) { root.replaceChildren(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + errText(e)), h('button', { on: { click: () => render(root, sb, me, isAdmin) } }, 'Zurück')); return; }
+    try { D = await loadRound(sb, st.id); } catch (e) {
+      try { localStorage.removeItem('sw-last-round'); } catch (_) {} root.replaceChildren(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + errText(e)), h('button', { on: { click: () => render(root, sb, me, isAdmin) } }, 'Zurück')); return; }
     const r = D.r, holes = r.holes;
+    try { localStorage.setItem('sw-last-round', r.id); } catch (_) {}
     nav().set(() => render(root, sb, me, isAdmin));
     const iAmPlayer = D.players.some(p => p.user_id === me);
     const canEdit = (r.status === 'open' && iAmPlayer) || isAdmin;
@@ -152,7 +157,15 @@
     const r = D.r, holes = r.holes;
     let pid = st.player && D.players.some(p => p.user_id === st.player) ? st.player : (D.players.some(p => p.user_id === me) ? me : D.players[0].user_id);
     let hole = st.hole || nextHole(D, pid);
-    let e = null, dirty = false, lastClub = {};
+    let e = null, dirty = false, lastClub = {}, timer = null;
+    const dkey = () => 'sw-draft:' + r.id + ':' + pid + ':' + hole;
+    const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }, del(k) { try { localStorage.removeItem(k); } catch (_) {} } };
+    // Jede Änderung wird nach kurzer Pause automatisch gespeichert; zusätzlich liegt ein Entwurf lokal, falls das Speichern scheitert (z. B. kein Netz)
+    function queue() {
+      ls.set(dkey(), JSON.stringify(e));
+      clearTimeout(timer);
+      timer = setTimeout(async () => { if (dirty && !validate()) await save(); }, 700);
+    }
     D.players.forEach(p => { for (let i = 18; i >= 1; i--) { const s = D.scores[p.user_id + ':' + i]; if (s && s.tee_club_id) { lastClub[p.user_id] = s.tee_club_id; break; } } });
 
     function nextHole(D2, p) { for (let i = 1; i <= 18; i++) if (!D2.scores[p + ':' + i]) return i; return 18; }
@@ -161,6 +174,8 @@
       e = s ? { strokes: s.strokes, putts: s.putts, pen: s.penalties, lost: s.lost_balls, club: s.tee_club_id, fir: s.fir, miss: s.gir_miss, ud: s.up_down, note: s.note || '', girOv: s.gir_override == null ? null : s.gir_override, hasOv: 'gir_override' in s }
         : { strokes: hd.par, putts: 2, pen: 0, lost: 0, club: lastClub[pid] || null, fir: hd.par >= 4 ? 'hit' : null, miss: null, ud: null, note: '', girOv: null, hasOv: false };
       dirty = !s;   // Vorbelegung zählt als zu speichern
+      const dr = ls.get(dkey());
+      if (dr) { try { const d = JSON.parse(dr); if (d && typeof d.strokes === 'number') { e = Object.assign(e, d); dirty = true; } } catch (_) {} }
     }
     function toPar(p) {   // aktueller Stand zu Par: gespeicherte Löcher plus das gerade bearbeitete
       let d = 0, n = 0, g = 0;
@@ -182,7 +197,7 @@
       D.scores[pid + ':' + hole] = Object.assign({}, row, { gir_hit: gir });
       if (row.gir_override !== undefined) e.hasOv = true;
       if (e.club) lastClub[pid] = e.club;
-      dirty = false; say('', true);
+      dirty = false; ls.del(dkey()); say('', true);
       return true;
     }
     async function goto(n, p) {
@@ -191,7 +206,7 @@
       hole = Math.min(18, Math.max(1, n)); load(); draw();
     }
     const chip = (label, on, fn, extra) => h('button', { type: 'button', class: 'chip' + (extra ? ' ' + extra : ''), 'aria-pressed': String(!!on), on: { click: fn } }, label);
-    const set = (k, v) => { e[k] = v; dirty = true; draw(); };
+    const set = (k, v) => { e[k] = v; dirty = true; draw(); queue(); };
 
     function draw() {
       const hd = holes[hole - 1], pl = D.players.find(p => p.user_id === pid);
@@ -223,7 +238,7 @@
         gir ? null : row('Up-and-Down', [[true, 'Geschafft'], [false, 'Nicht geschafft']].map(([k, t]) => chip(t, e.ud === k, () => set('ud', e.ud === k ? null : k)))),
         h('details', { class: 'more' }, h('summary', null, 'Mehr: verlorene Bälle, Bemerkung'),
           row('Verlorene Bälle', [0, 1, 2, 3, 4, 5].map(n => chip(String(n), e.lost === n, () => set('lost', n)))),
-          h('label', null, 'Bemerkung', h('input', { type: 'text', maxlength: 300, value: e.note, on: { input: ev => { e.note = ev.target.value; dirty = true; } } })))];
+          h('label', null, 'Bemerkung', h('input', { type: 'text', maxlength: 300, value: e.note, on: { input: ev => { e.note = ev.target.value; dirty = true; queue(); } } })))];
       const last = hole === 18;
       const nxt = h('button', { type: 'button', class: 'primary big', on: { click: async () => { if (!(await save())) return; if (last) { reload({ view: 'karte', hole: null }); } else { goto(hole + 1); } } } }, last ? 'Speichern und zur Scorekarte' : 'Speichern, weiter zu Loch ' + (hole + 1));
       const prev = hole > 1 ? h('button', { type: 'button', class: 'ghost', on: { click: () => goto(hole - 1) } }, '‹ Loch ' + (hole - 1)) : null;
@@ -313,7 +328,8 @@
       const wirk = h('input', { type: 'checkbox', checked: !!r.counts_for_handicap });
       const fmt = h('select', null, h('option', { value: 'zaehlspiel' }, 'Zählspiel'), h('option', { value: 'stableford' }, 'Stableford'));
       fmt.value = r.format; fmt.disabled = !r.counts_for_handicap;
-      wirk.addEventListener('change', () => { if (!wirk.checked) fmt.value = 'zaehlspiel'; fmt.disabled = !wirk.checked; });
+      fmt.disabled = true;
+    wirk.addEventListener('change', () => { if (!wirk.checked) fmt.value = 'zaehlspiel'; fmt.disabled = !wirk.checked; wirkTxt.textContent = wirk.checked ? 'Vorgabewirksam: JA (zählt fürs offizielle Handicap)' : 'Vorgabewirksam: NEIN (zählt nur virtuell)'; });
       const dt = h('input', { type: 'date', value: r.played_on });
       const sv = h('button', { class: 'primary' }, 'Speichern');
       sv.addEventListener('click', async () => {
