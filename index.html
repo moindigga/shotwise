@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://bpnayxwsbrbdibrqqaru.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1414">
+<title>shotwise</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <h1>shot<span>wise</span></h1>
+
+  <section id="login" class="card" hidden>
+    <form id="login-form" autocomplete="on">
+      <label for="email">E-Mail<input id="email" type="email" autocomplete="username" required></label>
+      <label for="password">Passwort<input id="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" id="login-btn">Anmelden</button>
+    </form>
+    <p id="login-msg" class="msg" role="alert"></p>
+  </section>
+
+  <section id="app" class="card" hidden>
+    <p class="muted">Angemeldet als <strong id="who"></strong></p>
+    <form id="name-form" class="row">
+      <input id="dname" type="text" maxlength="40" aria-label="Anzeigename" required>
+      <button type="submit" class="ghost">Name speichern</button>
+    </form>
+    <p class="muted">Verbindungstest: Notizen sind für alle Eingeladenen sichtbar. Löschen kannst du nur deine eigenen.</p>
+    <form id="note-form" class="row">
+      <input id="note" type="text" maxlength="200" placeholder="Testnotiz" aria-label="Testnotiz" required>
+      <button type="submit">Speichern</button>
+    </form>
+    <ul id="notes"></ul>
+    <p id="app-msg" class="msg" role="alert"></p>
+    <button type="button" class="ghost" id="logout">Abmelden</button>
+  </section>
+</main>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
