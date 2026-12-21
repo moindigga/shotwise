@@ -41,13 +41,25 @@
     });
   }
 
-  // Lädt vollständig erfasste Runden eines Nutzers. Fremde offene Runden sind per RLS unsichtbar (Admin sieht alles).
-  async function load(sb, uid, scope) {
+  // Lädt Runden eines Nutzers nach Filter. scope: all | 1 | 5 | 10 | 20 | r:<id> | best8 | shared (opt.ids = Menge der Runden-IDs)
+  // Fremde offene Runden sind per RLS unsichtbar (Admin sieht alles).
+  async function load(sb, uid, scope, opt) {
+    scope = scope || 'all'; opt = opt || {};
     const rr = await sb.from('rounds').select('id,played_on,status,course_name,holes,round_players!inner(user_id)').eq('round_players.user_id', uid).order('played_on', { ascending: false });
     if (rr.error) return { error: rr.error };
-    let rounds = rr.data;
-    if (scope && scope !== 'all') rounds = rounds.slice(0, Number(scope));
-    if (!rounds.length) return { rounds: [], S: null, names: {} };
+    const list = rr.data;
+    let rounds = list;
+    if (scope === 'shared') rounds = list.filter(x => opt.ids && opt.ids.has(x.id));
+    else if (scope.startsWith('r:')) rounds = list.filter(x => x.id === scope.slice(2));
+    else if (scope === 'best8') {
+      const dd = await (opt.me === uid ? sb.from('my_differentials').select('played_on,differential,official,round_id,created_at') : sb.from('all_differentials').select('played_on,differential,official,round_id,created_at').eq('user_id', uid)).order('played_on').order('created_at');
+      if (dd.error) return { error: dd.error };
+      const off = dd.data.filter(x => x.official), o = window.GolfCore.indexFrom(off.map(x => Number(x.differential)));
+      const ids = new Set(o ? o.usedIdx.map(i => off[i].round_id).filter(Boolean) : []);
+      rounds = list.filter(x => ids.has(x.id));
+    }
+    else if (scope !== 'all') rounds = list.slice(0, Number(scope));
+    if (!rounds.length) return { rounds: [], S: null, names: {}, list };
     const [hs, cl] = await Promise.all([
       sb.from('hole_scores').select('round_id,hole_no,strokes,putts,penalties,lost_balls,tee_club_id,fir,gir_hit,gir_miss,up_down').eq('user_id', uid).in('round_id', rounds.map(x => x.id)),
       sb.from('clubs').select('id,name').eq('user_id', uid)]);
@@ -55,19 +67,36 @@
     const names = {}; cl.data.forEach(c => { names[c.id] = c.name; });
     const S = compute(rounds, hs.data, names);
     S.openN = rounds.filter(x => x.status !== 'final' && (hs.data.filter(r => r.round_id === x.id).length === 18)).length;
-    return { rounds, S, names };
+    S.partial = rounds.length === 1 ? hs.data.length : 18;
+    return { rounds, S, names, list };
   }
+
+  const fmtD = s => { const [y, m, d] = s.split('-'); return d + '.' + m + '.' + y; };
 
   async function render(body, sb, me, scope, uid) {
     scope = scope || 'all'; uid = uid || me;
-    const seg = h('div', { class: 'seg' }, [['all', 'Alle'], ['20', 'Letzte 20'], ['10', 'Letzte 10'], ['5', 'Letzte 5']].map(([k, t]) =>
-      h('button', { 'aria-selected': String(k === scope), on: { click: () => { body.replaceChildren(); render(body, sb, me, k, uid); } } }, t)));
+    const isPick = scope === 'pick' || scope.startsWith('r:');
+    const opts = [['all', 'Alle'], ['20', 'Letzte 20'], ['10', 'Letzte 10'], ['5', 'Letzte 5'], ['1', 'Letzte Runde'], ['pick', 'Runde wählen']];
+    const seg = h('div', { class: 'seg wrap' }, opts.map(([k, t]) =>
+      h('button', { 'aria-selected': String(k === scope || (k === 'pick' && isPick)), on: { click: () => { body.replaceChildren(); render(body, sb, me, k, uid); } } }, t)));
     body.replaceChildren(seg);
-    const L = await load(sb, uid, scope);
+    let L;
+    if (scope === 'pick') {
+      const all = await load(sb, uid, 'all');
+      if (all.error) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + all.error.message)); return; }
+      if (!all.list.length) { body.append(h('p', { class: 'muted' }, 'Noch keine Runden.')); return; }
+      return render(body, sb, me, 'r:' + all.list[0].id, uid);
+    }
+    L = await load(sb, uid, scope);
     if (L.error) { body.append(h('p', { class: 'msg err' }, 'Laden fehlgeschlagen: ' + L.error.message)); return; }
+    if (scope.startsWith('r:')) {
+      const sel = h('select', { 'aria-label': 'Runde wählen' }, L.list.map(x => h('option', Object.assign({ value: x.id }, x.id === scope.slice(2) ? { selected: true } : {}), fmtD(x.played_on) + ' · ' + x.course_name)));
+      sel.addEventListener('change', () => { body.replaceChildren(); render(body, sb, me, 'r:' + sel.value, uid); });
+      body.append(h('div', { class: 'card' }, h('label', null, 'Runde', sel)));
+    }
     if (!L.rounds.length) { body.append(h('div', { class: 'card tint' }, h('h3', null, 'Noch keine Runden'), h('p', { class: 'muted' }, 'Sobald eine Runde komplett erfasst ist (18 Löcher), erscheint sie hier.'))); return; }
     const S = L.S, names = L.names;
-    if (!S.n) { body.append(h('p', { class: 'muted' }, 'Keine vollständig erfassten Runden (alle 18 Löcher nötig).')); return; }
+    if (!S.n) { body.append(h('p', { class: 'muted' }, scope.startsWith('r:') || scope === '1' ? 'Diese Runde ist noch nicht vollständig erfasst (' + S.partial + ' von 18 Löchern).' : 'Keine vollständig erfassten Runden (alle 18 Löcher nötig).')); return; }
     if (S.openN) body.append(h('p', { class: 'muted' }, S.openN + ' noch nicht finale Runde(n) zählen hier mit, fürs Handicap erst nach Freigabe.'));
 
     const tile = (l, v, s, c) => h('div', { class: 'tile ' + c }, h('div', { class: 'tl' }, l), h('div', { class: 'tv' }, v), h('div', { class: 'ts' }, s || ''));
@@ -129,22 +158,35 @@
     return compare(body, sb, me, uid, picked);
   }
 
-  async function compare(body, sb, me, uid, picked) {
+  const CSCOPES = [['all', 'Alle'], ['best8', 'Beste 8 aus 20 (Handicap)'], ['5', 'Letzte 5'], ['10', 'Letzte 10'], ['20', 'Letzte 20'], ['shared', 'Nur zusammen gespielt']];
+  async function compare(body, sb, me, uid, picked, cscope) {
+    cscope = cscope || 'all';
     const pr = await sb.from('profiles').select('id,display_name').order('display_name');
     if (pr.error) { body.append(h('p', { class: 'msg err' }, pr.error.message)); return; }
     const sel = new Set(picked || [uid]); sel.add(uid);
-    const chips = h('div', { class: 'chips' }, pr.data.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(sel.has(p.id)), on: { click: () => { if (p.id === uid) return; if (sel.has(p.id)) sel.delete(p.id); else sel.add(p.id); compare(body, sb, me, uid, [...sel]); } } }, p.display_name + (p.id === uid ? ' (Ansicht)' : ''))));
-    body.replaceChildren(h('div', { class: 'card' }, h('h3', null, 'Spieler vergleichen'), h('p', { class: 'muted' }, 'Wähle Mitspieler. Fremde Daten: nur finale Runden.'), chips));
+    const redo = () => compare(body, sb, me, uid, [...sel], cscope);
+    const chips = h('div', { class: 'chips' }, pr.data.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(sel.has(p.id)), on: { click: () => { if (p.id === uid) return; if (sel.has(p.id)) sel.delete(p.id); else sel.add(p.id); redo(); } } }, p.display_name + (p.id === uid ? ' (Ansicht)' : ''))));
+    const scopeSel = h('select', { 'aria-label': 'Zeitraum' }, CSCOPES.map(([k, t]) => h('option', Object.assign({ value: k }, k === cscope ? { selected: true } : {}), t)));
+    scopeSel.addEventListener('change', () => compare(body, sb, me, uid, [...sel], scopeSel.value));
+    body.replaceChildren(h('div', { class: 'card' }, h('h3', null, 'Spieler vergleichen'), h('p', { class: 'muted' }, 'Wähle Mitspieler und Zeitraum. Fremde Daten: nur finale Runden.'), chips, h('label', null, 'Auswahl der Runden', scopeSel)));
     const ids = pr.data.filter(p => sel.has(p.id));
     const C = window.GolfCore;
+    let shared = null;
+    if (cscope === 'shared') {
+      if (ids.length < 2) { body.append(h('p', { class: 'muted' }, 'Für "Nur zusammen gespielt" mindestens einen Mitspieler wählen.')); return; }
+      const sets = await Promise.all(ids.map(async p => { const r = await sb.from('rounds').select('id,round_players!inner(user_id)').eq('round_players.user_id', p.id); return new Set((r.data || []).map(x => x.id)); }));
+      shared = new Set([...sets[0]].filter(id => sets.every(st => st.has(id))));
+      body.append(h('p', { class: 'muted' }, shared.size + ' gemeinsame Runde(n).'));
+    }
     const cols = await Promise.all(ids.map(async p => {
-      const [L, d] = await Promise.all([load(sb, p.id, 'all'), sb.from('all_differentials').select('played_on,differential,official,created_at').eq('user_id', p.id).order('played_on').order('created_at')]);
+      const [L, d] = await Promise.all([load(sb, p.id, cscope, { me, ids: shared }), sb.from('all_differentials').select('played_on,differential,official,created_at').eq('user_id', p.id).order('played_on').order('created_at')]);
       const diffs = d.error ? [] : d.data;
       const all = diffs.map(x => Number(x.differential)), off = diffs.filter(x => x.official).map(x => Number(x.differential));
       const o = C.indexFrom(off), v = C.indexFrom(all);
       return { p, S: L.S && L.S.n ? L.S : null, o, v, derr: d.error };
     }));
-    if (cols.some(c => c.derr)) body.append(h('p', { class: 'msg err' }, 'Handicap-Vergleich braucht migration-03.sql (siehe Hinweis).'));
+    if (cscope === 'best8') body.append(h('p', { class: 'muted' }, 'Es zählen die Runden, die in den besten 8 der letzten 20 vorgabewirksamen Runden liegen. golf.de-Einträge ohne App-Daten fehlen hier, weil es keine Lochdaten gibt.'));
+    if (cols.some(c => c.derr)) body.append(h('p', { class: 'msg err' }, 'Handicap-Vergleich braucht migration-03.sql.'));
     const rows = [
       ['Index offiziell', c => c.o ? f1(c.o.index) : '–'], ['Index virtuell (8 aus 20)', c => c.v ? f1(c.v.index) : '–'],
       ['Runden', c => c.S ? String(c.S.n) : '–'], ['Beste Runde', c => c.S ? String(c.S.bestGross) : '–'], ['Ø Brutto', c => c.S ? f1(c.S.avgGross) : '–'],

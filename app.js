@@ -82,8 +82,9 @@
     document.querySelectorAll('.tabs button').forEach(b => {
       if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    const root = $('view');
-    root.replaceChildren();
+    // Jeder Aufruf bekommt einen frischen Container: späte Antworten älterer Aufrufe landen im abgehängten Container (kein Doppeln)
+    const root = h('div', { class: 'viewroot' });
+    $('view').replaceChildren(root);
     if (tab === 'plaetze') return window.ShotwiseCourses.render(root, sb);
     if (tab === 'profil') return profil(root);
     if (tab === 'runde') return window.ShotwiseRounds.render(root, sb, me, isAdmin);
@@ -93,6 +94,8 @@
   }
 
   async function show(session) {
+    // Token-Erneuerung und doppelte Auth-Events dürfen die Ansicht nicht neu aufbauen (sonst gehen Eingaben verloren)
+    if (session && me === session.user.id && !$('app').hidden) return;
     $('login').hidden = !!session;
     $('app').hidden = !session;
     if (session) { await loadMe(session); go(tab); }

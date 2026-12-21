@@ -213,3 +213,16 @@ button.big{min-height:58px;font-size:18px}
 .top .left{display:flex;align-items:center;gap:10px}
 .login .logo{width:96px;height:96px;margin:0 auto 14px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
 @media (prefers-color-scheme:dark){:root{--g-blue:linear-gradient(135deg,#6c6c72,#3a3a3f);--g-teal:linear-gradient(135deg,#707076,#46464b);--g-orange:linear-gradient(135deg,#6f6f75,#505055);--g-purple:linear-gradient(135deg,#5f5f65,#303034);--g-main:linear-gradient(135deg,#74747a,#3c3c41)}}
+
+/* Bunte Kacheln für Handicap und Auswertung */
+:root{--k-blue:linear-gradient(135deg,#1d4ed8,#4f46e5);--k-teal:linear-gradient(135deg,#0f766e,#0e7490);--k-orange:linear-gradient(135deg,#c2410c,#be185d);--k-purple:linear-gradient(135deg,#7e22ce,#a21caf);--k-green:linear-gradient(135deg,#15803d,#0f766e);--k-hero:linear-gradient(135deg,#1e3a8a,#0e7490)}
+.tile.blue{background:var(--k-blue)}.tile.green{background:var(--k-teal)}.tile.orange{background:var(--k-orange)}.tile.purple{background:var(--k-purple)}
+.hero{background:var(--k-hero);box-shadow:0 14px 34px rgba(14,116,144,.35)}
+.tile{box-shadow:0 10px 24px rgba(30,41,90,.22)}
+.bf{background:linear-gradient(90deg,#2563eb,#0e9aa7)}
+.bar:nth-of-type(3n+2) .bf{background:linear-gradient(90deg,#ea580c,#db2777)}
+.bar:nth-of-type(3n) .bf{background:linear-gradient(90deg,#16a34a,#0e9aa7)}
+.mini:nth-child(1) .tv{color:#2563eb}.mini:nth-child(2) .tv{color:#ea580c}.mini:nth-child(3) .tv{color:#16a34a}
+.seg.wrap{flex-wrap:wrap}.seg.wrap button{flex:1 1 30%}
+.tline{stroke:#2563eb}.tdot{fill:#fff;stroke:#2563eb}
+@media (prefers-color-scheme:dark){.mini:nth-child(1) .tv{color:#8fb4ff}.mini:nth-child(2) .tv{color:#ffa56b}.mini:nth-child(3) .tv{color:#6ee7a8}.tdot{fill:#1c1c1c}.tile,.hero{box-shadow:none}}
