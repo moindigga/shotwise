@@ -101,7 +101,12 @@
 
     const tile = (l, v, s, c) => h('div', { class: 'tile ' + c }, h('div', { class: 'tl' }, l), h('div', { class: 'tv' }, v), h('div', { class: 'ts' }, s || ''));
     // Balken = echter Prozentwert (100 % = volle Breite). Bei 0 % kein Balken.
-    const bar = (label, val, total) => { const p = total ? val / total * 100 : 0; return h('div', { class: 'bar' }, h('div', { class: 'bl' }, label), h('div', { class: 'bt' }, val > 0 ? h('div', { class: 'bf', style: 'width:' + Math.max(1.5, Math.round(p * 10) / 10) + '%' }) : null), h('div', { class: 'bv' }, val + '× · ' + f1(p) + ' %')); };
+    const bar = (label, val, total) => {
+      const p = total ? val / total * 100 : 0;
+      const bt = h('div', { class: 'bt' });
+      if (val > 0) { const f = h('div', { class: 'bf' }); f.style.width = Math.max(1.5, Math.round(p * 10) / 10) + '%'; bt.append(f); }   // per CSSOM: inline style-Attribute blockt die CSP
+      return h('div', { class: 'bar' }, h('div', { class: 'bl' }, label), bt, h('div', { class: 'bv' }, val + '× · ' + f1(p) + ' %'));
+    };
     const dirBars = (hit, dirs, total, hitLabel) => { const sum = Object.keys(DIR).reduce((a, k) => a + dirs[k], 0); const rest = total - hit - sum; return [bar(hitLabel, hit, total)].concat(Object.keys(DIR).map(k => bar(DIR[k], dirs[k], total)), rest > 0 ? [bar('Verfehlt, ohne Richtung', rest, total)] : []); };
     
     body.append(
