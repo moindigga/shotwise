@@ -51,7 +51,7 @@
     if (tab === 'profil') return profil(root);
     if (tab === 'runde') return root.replaceChildren(...placeholder('Runde', 'Kommt als Nächstes.'));
     if (tab === 'auswertung') return root.replaceChildren(...placeholder('Auswertung', 'Kommt nach den ersten Runden.'));
-    if (tab === 'bag') return root.replaceChildren(...placeholder('Bag und Yardage Book', 'Kommt später.'));
+    if (tab === 'bag') return window.ShotwiseBag.render(root, sb, me);
   }
 
   async function show(session) {
