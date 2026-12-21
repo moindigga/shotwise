@@ -50,7 +50,7 @@
     if (tab === 'plaetze') return window.ShotwiseCourses.render(root, sb);
     if (tab === 'profil') return profil(root);
     if (tab === 'runde') return root.replaceChildren(...placeholder('Runde', 'Kommt als Nächstes.'));
-    if (tab === 'auswertung') return root.replaceChildren(...placeholder('Auswertung', 'Kommt nach den ersten Runden.'));
+    if (tab === 'auswertung') return window.ShotwiseHcp.render(root, sb, me);
     if (tab === 'bag') return window.ShotwiseBag.render(root, sb, me);
   }
 
