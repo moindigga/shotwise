@@ -100,9 +100,10 @@
     if (S.openN) body.append(h('p', { class: 'muted' }, S.openN + ' noch nicht finale Runde(n) zählen hier mit, fürs Handicap erst nach Freigabe.'));
 
     const tile = (l, v, s, c) => h('div', { class: 'tile ' + c }, h('div', { class: 'tl' }, l), h('div', { class: 'tv' }, v), h('div', { class: 'ts' }, s || ''));
-    const bar = (label, val, max, text) => h('div', { class: 'bar' }, h('div', { class: 'bl' }, label), h('div', { class: 'bt' }, h('div', { class: 'bf', style: 'width:' + Math.max(2, max ? Math.round(val / max * 100) : 0) + '%' })), h('div', { class: 'bv' }, text));
-    const dirs = (obj, total) => Object.keys(DIR).map(k => bar(DIR[k], obj[k], total || 1, obj[k] + '×'));
-
+    // Balken = echter Prozentwert (100 % = volle Breite). Bei 0 % kein Balken.
+    const bar = (label, val, total) => { const p = total ? val / total * 100 : 0; return h('div', { class: 'bar' }, h('div', { class: 'bl' }, label), h('div', { class: 'bt' }, val > 0 ? h('div', { class: 'bf', style: 'width:' + Math.max(1.5, Math.round(p * 10) / 10) + '%' }) : null), h('div', { class: 'bv' }, val + '× · ' + f1(p) + ' %')); };
+    const dirBars = (hit, dirs, total, hitLabel) => { const sum = Object.keys(DIR).reduce((a, k) => a + dirs[k], 0); const rest = total - hit - sum; return [bar(hitLabel, hit, total)].concat(Object.keys(DIR).map(k => bar(DIR[k], dirs[k], total)), rest > 0 ? [bar('Verfehlt, ohne Richtung', rest, total)] : []); };
+    
     body.append(
       h('div', { class: 'tiles' },
         tile('Runden', String(S.n), 'Beste: ' + S.bestGross, 'blue'),
@@ -116,9 +117,9 @@
       h('div', { class: 'card' }, h('h3', null, 'Ergebnis nach Par'),
         h('div', { class: 'tiles three' }, [3, 4, 5].map((p, i) => h('div', { class: 'mini' }, h('div', { class: 'tl' }, 'Par ' + p), h('div', { class: 'tv sm' }, S.parAvg[i] == null ? '–' : (S.parAvg[i] > 0 ? '+' : '') + f1(S.parAvg[i])), h('div', { class: 'ts' }, 'Ø zu Par'))))),
       h('div', { class: 'card' }, h('h3', null, 'Verteilung der Löcher'),
-        ...[['eagle', 'Eagle oder besser'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey+']].map(([k, t]) => bar(t, S.dist[k], S.holes, S.dist[k] + ' · ' + f1(pct(S.dist[k], S.holes)) + ' %'))),
-      h('div', { class: 'card' }, h('h3', null, 'Fairway verfehlt nach'), ...dirs(S.firDir, S.firN - S.firHit)),
-      h('div', { class: 'card' }, h('h3', null, 'Grün verfehlt nach'), ...dirs(S.girDir, S.girN - S.girHit)),
+        ...[['eagle', 'Eagle oder besser'], ['birdie', 'Birdie'], ['par', 'Par'], ['bogey', 'Bogey'], ['double', 'Doppelbogey+']].map(([k, t]) => bar(t, S.dist[k], S.holes))),
+      h('div', { class: 'card' }, h('h3', null, 'Fairway (Par 4 und 5)'), h('p', { class: 'muted' }, 'Prozent aller erfassten Fairways. Par 3 zählt nicht mit.'), ...dirBars(S.firHit, S.firDir, S.firN, 'Getroffen')),
+      h('div', { class: 'card' }, h('h3', null, 'Grün in Regulation (alle Löcher)'), h('p', { class: 'muted' }, 'Prozent aller Löcher, Par 3 eingeschlossen.'), ...dirBars(S.girHit, S.girDir, S.girN, 'Getroffen (GIR)')),
       clubCard(S, names),
       trendCard(S));
   }
@@ -152,7 +153,7 @@
     const again = (k, p) => renderEval(root, sb, me, uid, k, p);
     const seg = h('div', { class: 'seg', role: 'tablist' }, [['statistik', 'Statistik'], ['vergleich', 'Vergleich']].map(([k, t]) =>
       h('button', { role: 'tab', 'aria-selected': String(k === sub), on: { click: () => again(k, picked) } }, t)));
-    root.replaceChildren(h('h2', null, 'Auswertung'), seg);
+    root.replaceChildren(h('h2', null, 'Analyse'), seg);
     const body = h('div', { class: 'stack' }); root.append(body);
     if (sub === 'statistik') return render(body, sb, me, 'all', uid);
     return compare(body, sb, me, uid, picked);

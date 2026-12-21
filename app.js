@@ -20,8 +20,8 @@
 
   async function loadMe(session) {
     me = session.user.id;
-    $('who').textContent = session.user.email;
     const r = await sb.from('profiles').select('display_name,is_admin').eq('id', me).single();
+    $('who').textContent = (r.data && r.data.display_name) || 'Nutzer';
     isAdmin = !!(r.data && r.data.is_admin);
     $('tab-plaetze').hidden = !isAdmin;
     return r;
@@ -45,6 +45,7 @@
       const u = await sb.from('profiles').update({ display_name: v }).eq('id', me);
       msg.className = u.error ? 'msg err' : 'msg ok';
       msg.textContent = u.error ? 'Speichern fehlgeschlagen: ' + u.error.message : 'Gespeichert.';
+      if (!u.error) $('who').textContent = v;
     });
     const out = h('button', { class: 'danger', on: { click: () => sb.auth.signOut() } }, 'Abmelden');
     const parts = [h('h2', null, 'Profil'), form, h('p', { class: 'muted' }, 'Rolle: ' + (isAdmin ? 'Admin' : 'Spieler'))];
@@ -71,7 +72,7 @@
       box.replaceChildren();
       if (k === 'handicap') window.ShotwiseHcp.render(box, sb, me, u.id); else window.ShotwiseStats.renderEval(box, sb, me, u.id);
     };
-    [['handicap', 'Handicap'], ['auswertung', 'Auswertung']].forEach(([k, t]) => seg.append(h('button', { role: 'tab', 'data-k': k, on: { click: () => show(k) } }, t)));
+    [['handicap', 'Handicap'], ['auswertung', 'Analyse']].forEach(([k, t]) => seg.append(h('button', { role: 'tab', 'data-k': k, on: { click: () => show(k) } }, t)));
     root.replaceChildren(h('h2', null, 'Ansicht: ' + u.display_name), h('p', { class: 'muted' }, 'Nur lesen.'), seg, box);
     show('handicap');
   }
@@ -106,9 +107,10 @@
     $('login').hidden = !!session;
     $('app').hidden = !session;
     if (session) { await loadMe(session); go(tab); }
-    else { me = null; isAdmin = false; $('view').replaceChildren(); }
+    else { me = null; isAdmin = false; if (window.ShotwisePanel) window.ShotwisePanel.close(); $('view').replaceChildren(); }
   }
 
+  window.ShotwiseYPanel.init(sb, () => me);
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 
   $('login-form').addEventListener('submit', async e => {

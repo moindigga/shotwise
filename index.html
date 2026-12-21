@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="shotwise">
 <title>shotwise</title>
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body>
 <section id="login" class="login" hidden>
@@ -28,25 +28,27 @@
 </section>
 
 <div id="app" hidden>
-  <header class="top"><div class="left"><button id="back" type="button" aria-label="Zurück" hidden>‹ Zurück</button><img class="logo" src="icon-192.png" alt="" width="34" height="34"><span class="brand">shotwise</span></div><span id="who" class="muted"></span></header>
+  <header class="top"><div class="left"><button id="back" type="button" aria-label="Zurück" hidden>‹</button><img class="logo" src="icon-192.png" alt="" width="34" height="34"><span class="brand">shotwise</span></div><div class="right"><button id="yb" type="button" aria-expanded="false" aria-controls="ypanel">Yardage</button><span id="who" class="muted"></span></div></header>
+  <section id="ypanel" class="ypanel" aria-label="Yardage Book" hidden></section>
   <main id="view"></main>
   <nav class="tabs" aria-label="Hauptmenü">
     <button data-tab="runde"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2.5 4L16 12H5"/></svg><span>Runde</span></button>
     <button data-tab="handicap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span>Handicap</span></button>
-    <button data-tab="auswertung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V5M19 20v-10"/></svg><span>Auswertung</span></button>
+    <button data-tab="auswertung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V5M19 20v-10"/></svg><span>Analyse</span></button>
     <button data-tab="bag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="16" rx="3.5"/><path d="M9 5V3h6v2M6 11h12"/></svg><span>Bag</span></button>
     <button data-tab="plaetze" id="tab-plaetze" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Plätze</span></button>
     <button data-tab="profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>Profil</span></button>
   </nav>
 </div>
-<script src="vendor/supabase.js?v=12"></script>
-<script src="config.js?v=12"></script>
-<script src="core.js?v=12"></script>
-<script src="courses.js?v=12"></script>
-<script src="bag.js?v=12"></script>
-<script src="hcp.js?v=12"></script>
-<script src="rounds.js?v=12"></script>
-<script src="stats.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="vendor/supabase.js?v=14"></script>
+<script src="config.js?v=14"></script>
+<script src="core.js?v=14"></script>
+<script src="courses.js?v=14"></script>
+<script src="bag.js?v=14"></script>
+<script src="hcp.js?v=14"></script>
+<script src="rounds.js?v=14"></script>
+<script src="stats.js?v=14"></script>
+<script src="ypanel.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

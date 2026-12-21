@@ -99,7 +99,27 @@
       if (r.error) { save.disabled = false; msg.className = 'msg err'; msg.textContent = 'Speichern fehlgeschlagen: ' + r.error.message; return; }
       again();
     });
-    body.append(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Sortiert nach Distanz. Nur für dich sichtbar.'), list), fm, msg);
+    // Hinweise (z. B. Wind): erscheinen oben in der Schnellansicht
+    const nt = await sb.from('yardage_notes').select('id,body').eq('user_id', me).order('sort').order('created_at');
+    const nlist = h('ul', { class: 'list' });
+    if (nt.error) nlist.append(h('li', { class: 'muted pad' }, 'Hinweise brauchen migration-04.sql in Supabase.'));
+    else {
+      nt.data.forEach(x => {
+        const d = h('button', { class: 'ghost danger', 'aria-label': 'Hinweis löschen' }, 'Löschen'); let armed = false;
+        d.addEventListener('click', async () => { if (!armed) { armed = true; d.textContent = 'Sicher?'; return; } const r = await sb.from('yardage_notes').delete().eq('id', x.id); if (r.error) { msg.className = 'msg err'; msg.textContent = r.error.message; } else again(); });
+        nlist.append(h('li', null, h('div', { class: 'grow' }, x.body), d));
+      });
+      if (!nt.data.length) nlist.append(h('li', { class: 'muted pad' }, 'Noch keine Hinweise.'));
+    }
+    const nin = h('input', { type: 'text', maxlength: 300, required: true, placeholder: 'z. B. Wind: Gegenwind 1 Schläger mehr' });
+    const nform = h('form', { class: 'card' }, h('h3', null, 'Hinweise (Wind, Bedingungen)'), h('p', { class: 'muted' }, 'Stehen oben, wenn du das Yardage Book per Knopf ausklappst.'), nlist, h('label', null, 'Neuer Hinweis', nin), h('button', { type: 'submit', class: 'primary' }, 'Hinzufügen'));
+    nform.addEventListener('submit', async e => {
+      e.preventDefault(); const t = nin.value.trim(); if (!t) return;
+      const r = await sb.from('yardage_notes').insert({ user_id: me, body: t });
+      if (r.error) { msg.className = 'msg err'; msg.textContent = 'Speichern fehlgeschlagen: ' + r.error.message; return; }
+      again();
+    });
+    body.append(nform, h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Sortiert nach Distanz. Nur für dich sichtbar.'), list), fm, msg);
   }
   window.ShotwiseBag = { render };
 })();

@@ -234,3 +234,19 @@ button.big{min-height:58px;font-size:18px}
 .tabs button span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tabs svg{width:22px;height:22px}
 @media (max-width:380px){.tabs button{font-size:9.5px}.tabs svg{width:20px;height:20px}}
+
+/* Kopfzeile: Zurück-Pfeil, Yardage-Knopf, Nutzername */
+#back{min-height:0;width:34px;height:34px;padding:0;display:grid;place-items:center;border-radius:50%;font-size:24px;line-height:1;font-weight:600}
+.top .right{display:flex;align-items:center;gap:8px;min-width:0}
+#yb{min-height:32px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:700;border:1px solid var(--hair);background:var(--canvas);color:var(--ink)}
+#yb.on{background:var(--ink);color:var(--canvas)}
+.top .muted{max-width:110px}
+@media (max-width:380px){.top .brand{display:none}}
+.ypanel{position:sticky;top:54px;z-index:9;max-height:55vh;overflow:auto;padding:12px 16px;background:var(--canvas);border-bottom:1px solid var(--hair);box-shadow:0 10px 24px rgba(0,0,0,.14);animation:yslide .18s ease-out}
+.ypanel[hidden]{display:none}
+@keyframes yslide{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.ypanel .yn{padding:8px 10px;margin-bottom:8px;border-radius:12px;background:var(--sel);font-size:15px;line-height:1.4}
+.ypanel .yr{display:flex;gap:12px;padding:5px 0;border-bottom:1px solid var(--hair);font-size:15px}
+.ypanel .yr b{flex:0 0 64px;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.ypanel{animation:none}}
+.bt:empty{background:rgba(120,120,120,.12)}
